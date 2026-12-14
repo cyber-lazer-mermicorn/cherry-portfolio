@@ -20,3 +20,6 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           echo "CI Execution Verified for ${{ github.repository }}"
+
+      - name: Verify public navigation routes
+        run: python tests/test_public_routes.py
