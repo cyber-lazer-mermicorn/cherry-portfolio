@@ -31,15 +31,15 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         for key in ("href", "src", "content"):
-            value = attrs.get(key, "")
+            value = attrs.get(key) or ""
             if value.startswith(("https://", "http://")):
                 self.urls.append(value)
         if tag == "link" and attrs.get("rel") == "canonical":
             self.canonical.append(attrs.get("href"))
         if tag == "meta" and attrs.get("property") == "og:url":
             self.social_url.append(attrs.get("content"))
-        if tag == "a" and "lilypad" in attrs.get("class", "").split():
-            self.anchor = [attrs["href"], ""]
+        if tag == "a" and "lilypad" in (attrs.get("class") or "").split():
+            self.anchor = [attrs.get("href") or "", ""]
 
     def handle_data(self, data):
         if self.anchor is not None:
@@ -55,7 +55,20 @@ class PublicRoutes(unittest.TestCase):
     def setUp(self):
         self.page = Page((ROOT / "index.html").read_text(encoding="utf-8"))
 
-    def test_all_seven_reachable_product_cards(self):
+    def test_parser_reports_missing_and_valueless_card_links(self):
+        page = Page('<meta content><a class="lilypad" href>One</a><a class="lilypad">Two</a><a class>Three</a>')
+        self.assertEqual(page.pads, [["", "One"], ["", "Two"]])
+
+    def test_unregistered_domain_matches_hostname_boundary(self):
+        self.page = Page('<a href="https://unrelatedlazermermicorn.com/">Other</a>')
+        self.test_no_unregistered_domain_urls()
+        for host in ("lazermermicorn.com", "deals.lazermermicorn.com"):
+            with self.subTest(host=host):
+                self.page = Page(f'<a href="https://{host}/">Stale</a>')
+                with self.assertRaises(AssertionError):
+                    self.test_no_unregistered_domain_urls()
+
+    def test_all_seven_product_cards_point_at_expected_urls(self):
         for title, url in DESTINATIONS.items():
             with self.subTest(title=title):
                 self.assertEqual([href for href, label in self.page.pads if title in label], [url])
@@ -67,7 +80,11 @@ class PublicRoutes(unittest.TestCase):
         self.assertIn("Unavailable", cards[0][1])
 
     def test_no_unregistered_domain_urls(self):
-        stale = [url for url in self.page.urls if (urlparse(url).hostname or "").endswith("lazermermicorn.com")]
+        stale = [
+            url for url in self.page.urls
+            if (host := (urlparse(url).hostname or "")) == "lazermermicorn.com"
+            or host.endswith(".lazermermicorn.com")
+        ]
         self.assertEqual(stale, [])
 
     def test_self_identity_and_crawler_routes(self):
